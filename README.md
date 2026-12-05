@@ -110,18 +110,9 @@
 </picture>
 
 <div align="center">
-  <a href="https://github.com/Bruno-Piter/Bruno-Piter/issues/new?title=raid%7Cattack&body=%E2%9A%94%EF%B8%8F%20%2A%2AYou%27re%20about%20to%20attack%20the%20boss%21%2A%2A%0A%0AJust%20press%20%2A%2ACreate%2A%2A%20without%20editing%20the%20title.%20The%20guild%20bot%20rolls%20the%20dice%2C%20updates%20the%20raid%20on%20the%20profile%20and%20closes%20this%20issue%20with%20your%20result.%0A%0A-%201%20move%20per%20hour%20per%20adventurer%0A-%20accounts%20older%20than%207%20days"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/raid/btn-attack-dark.svg">
-    <img height="56" alt="Attack" src="assets/raid/btn-attack-light.svg">
-  </picture></a>
-  <a href="https://github.com/Bruno-Piter/Bruno-Piter/issues/new?title=raid%7Cspell&body=%E2%9C%A8%20%2A%2AYou%27re%20about%20to%20cast%20a%20spell%20on%20the%20boss%21%2A%2A%0A%0AJust%20press%20%2A%2ACreate%2A%2A%20without%20editing%20the%20title.%20The%20guild%20bot%20rolls%20the%20dice%2C%20updates%20the%20raid%20on%20the%20profile%20and%20closes%20this%20issue%20with%20your%20result.%0A%0A-%201%20move%20per%20hour%20per%20adventurer%0A-%20accounts%20older%20than%207%20days"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/raid/btn-spell-dark.svg">
-    <img height="56" alt="Cast spell" src="assets/raid/btn-spell-light.svg">
-  </picture></a>
-  <a href="https://github.com/Bruno-Piter/Bruno-Piter/issues/new?title=raid%7Cheal&body=%E2%9C%9A%20%2A%2AYou%27re%20about%20to%20bless%20the%20party%21%2A%2A%0A%0AJust%20press%20%2A%2ACreate%2A%2A%20without%20editing%20the%20title.%20The%20guild%20bot%20rolls%20the%20dice%2C%20updates%20the%20raid%20on%20the%20profile%20and%20closes%20this%20issue%20with%20your%20result.%0A%0A-%201%20move%20per%20hour%20per%20adventurer%0A-%20accounts%20older%20than%207%20days"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/raid/btn-heal-dark.svg">
-    <img height="56" alt="Heal" src="assets/raid/btn-heal-light.svg">
-  </picture></a>
+  <a href="https://github.com/Bruno-Piter/Bruno-Piter/issues/new?title=raid%7Cattack&body=%E2%9A%94%EF%B8%8F%20%2A%2AYou%27re%20about%20to%20attack%20the%20boss%21%2A%2A%0A%0AJust%20press%20%2A%2ACreate%2A%2A%20without%20editing%20the%20title.%20The%20guild%20bot%20rolls%20the%20dice%2C%20updates%20the%20raid%20on%20the%20profile%20and%20closes%20this%20issue%20with%20your%20result.%0A%0A-%201%20move%20per%20hour%20per%20adventurer%0A-%20accounts%20older%20than%207%20days"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/raid/btn-attack-dark.svg"><img height="56" alt="Attack" src="assets/raid/btn-attack-light.svg"></picture></a>
+  <a href="https://github.com/Bruno-Piter/Bruno-Piter/issues/new?title=raid%7Cspell&body=%E2%9C%A8%20%2A%2AYou%27re%20about%20to%20cast%20a%20spell%20on%20the%20boss%21%2A%2A%0A%0AJust%20press%20%2A%2ACreate%2A%2A%20without%20editing%20the%20title.%20The%20guild%20bot%20rolls%20the%20dice%2C%20updates%20the%20raid%20on%20the%20profile%20and%20closes%20this%20issue%20with%20your%20result.%0A%0A-%201%20move%20per%20hour%20per%20adventurer%0A-%20accounts%20older%20than%207%20days"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/raid/btn-spell-dark.svg"><img height="56" alt="Cast spell" src="assets/raid/btn-spell-light.svg"></picture></a>
+  <a href="https://github.com/Bruno-Piter/Bruno-Piter/issues/new?title=raid%7Cheal&body=%E2%9C%9A%20%2A%2AYou%27re%20about%20to%20bless%20the%20party%21%2A%2A%0A%0AJust%20press%20%2A%2ACreate%2A%2A%20without%20editing%20the%20title.%20The%20guild%20bot%20rolls%20the%20dice%2C%20updates%20the%20raid%20on%20the%20profile%20and%20closes%20this%20issue%20with%20your%20result.%0A%0A-%201%20move%20per%20hour%20per%20adventurer%0A-%20accounts%20older%20than%207%20days"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/raid/btn-heal-dark.svg"><img height="56" alt="Heal" src="assets/raid/btn-heal-light.svg"></picture></a>
 </div>
 
 ###
