@@ -21,12 +21,18 @@ def gh(url):
         return json.load(r)
 
 def main():
-    with open("projects.json") as f:
+    with open("projects.json", encoding="utf-8") as f:
         projects = json.load(f)
     for p in projects:
         repo = p.get("repo", "").strip()
         repo = repo.replace("https://github.com/", "").replace("http://github.com/", "").rstrip("/")
         p["repo"] = repo
+        if not repo:
+            # Projeto ainda privado ("soon"): o card sai só com os dados do projects.json.
+            p.setdefault("stars", 0)
+            p.setdefault("languages", {})
+            p.setdefault("pushed_at", None)
+            continue
         try:
             info = gh(f"https://api.github.com/repos/{repo}")
             p["stars"] = info.get("stargazers_count", 0)
@@ -39,7 +45,7 @@ def main():
             p.setdefault("stars", 0)
             p.setdefault("languages", {})
             p.setdefault("pushed_at", None)
-    with open("merged.json", "w") as f:
+    with open("merged.json", "w", encoding="utf-8") as f:
         json.dump(projects, f)
     print(f"merged {len(projects)} projects")
 

@@ -15,7 +15,8 @@ from datetime import datetime, timezone
 # ---------------- themes ----------------
 THEMES = {
     "dark": {
-        "BG": "#0A101F", "PANEL": "#0C1426", "PANEL_BAR": "#0B1222",
+        "BG": "#070B16", "PANEL": "#0C1428", "PANEL_BAR": "#0A1122",
+        "FRAME": "rgba(34,211,238,0.55)", "LINE": "rgba(34,211,238,0.32)",
         "CYAN": "#22D3EE", "VIOLET": "#A78BFA", "VIOLET2": "#7C3AED",
         "EMERALD": "#10B981", "TEXT": "#F8FAFC", "MUTED": "#94A3B8",
         "DIM": "#475569",
@@ -26,6 +27,7 @@ THEMES = {
     },
     "light": {
         "BG": "#F8FAFC", "PANEL": "#FFFFFF", "PANEL_BAR": "#F1F5F9",
+        "FRAME": "rgba(8,145,178,0.5)", "LINE": "rgba(8,145,178,0.35)",
         "CYAN": "#0891B2", "VIOLET": "#7C3AED", "VIOLET2": "#7C3AED",
         "EMERALD": "#059669", "TEXT": "#0F172A", "MUTED": "#475569",
         "DIM": "#94A3B8",
@@ -37,7 +39,7 @@ THEMES = {
 }
 
 # active palette — set by set_theme(); defaults to dark
-BG = PANEL = PANEL_BAR = CYAN = VIOLET = VIOLET2 = EMERALD = TEXT = MUTED = DIM = None
+BG = PANEL = PANEL_BAR = FRAME = LINE = CYAN = VIOLET = VIOLET2 = EMERALD = TEXT = MUTED = DIM = None
 STROKE = STROKE_HI = STROKE_LO = BARLINE = RING_BG = PILL_BG = PILL_STROKE = MONO_TX = None
 DONUT_COLORS = []
 
@@ -52,11 +54,15 @@ set_theme("dark")
 
 
 # ---------------- layout ----------------
-W        = 1180
-CARD_W   = 578
+# Mesma moldura das outras peças do README: 1040 de largura, rx 18, cabeçalho com linha em y=46.
+W        = 1040
+MARGIN   = 14
+GAP      = 12
+CARD_W   = (W - 2 * MARGIN - GAP) // 2   # 500
 CARD_H   = 168
-GAP      = 14
-MARGIN   = 5
+TOP      = 60
+SIDE_X   = CARD_W - 132                   # coluna da direita (rosca + legenda); o texto para antes
+DESC_CH  = 41                             # caracteres por linha da descrição (11px mono ≈ 6.6px)
 FONT     = "ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace"
 
 def esc(s): return html.escape(str(s), quote=True)
@@ -136,8 +142,9 @@ def card(p, x, y, idx):
     repo = p.get("repo", "").strip()
     repo = repo.replace("https://github.com/", "").replace("http://github.com/", "")
     repo = repo.rstrip("/")
-    href = f"https://github.com/{esc(repo)}"
-    a(f'<a href="{href}" target="_blank">')
+    soon = not repo or p.get("status") == "soon"
+    if repo:
+        a(f'<a href="https://github.com/{esc(repo)}" target="_blank">')
     a(f'<g opacity="0" transform="translate({x},{y})">')
     a(f'<animate attributeName="opacity" from="0" to="1" dur="0.5s" begin="{b:.2f}s" fill="freeze"/>')
 
@@ -148,7 +155,8 @@ def card(p, x, y, idx):
     a(f'<rect width="{CARD_W}" height="30" rx="12" fill="{PANEL_BAR}"/>')
     a(f'<rect y="18" width="{CARD_W}" height="12" fill="{PANEL_BAR}"/>')
     a(f'<line x1="0" y1="30" x2="{CARD_W}" y2="30" stroke="{BARLINE}"/>')
-    label = repo if len(repo) <= 52 else repo[:51] + "…"
+    label = (repo or "private build · coming soon")
+    label = label if len(label) <= 52 else label[:51] + "…"
     a(f'<text x="16" y="19" font-size="10" fill="{MUTED}"><tspan fill="{CYAN}">&#8226;</tspan> {esc(label)}</text>')
 
     # activity dot: emerald pulse if pushed within 14 days, dim otherwise
@@ -183,67 +191,80 @@ def card(p, x, y, idx):
       f'<tspan fill="{CYAN}">_<animate attributeName="opacity" values="1;0;1" dur="1.2s" '
       f'begin="{b+0.4:.2f}s" repeatCount="indefinite"/></tspan></text>')
 
-    # description, wrapped to 2 lines
-    for i, line in enumerate(wrap_text(p.get("description", ""), 52)):
-        a(f'<text x="68" y="{80 + i * 16}" font-size="11" fill="{MUTED}">{esc(line)}</text>')
+    # description, até 3 linhas, sempre à esquerda da coluna da rosca
+    for i, line in enumerate(wrap_text(p.get("description", ""), DESC_CH, 3)):
+        a(f'<text x="68" y="{80 + i * 15}" font-size="11" fill="{MUTED}">{esc(line)}</text>')
 
-    # tag pills
+    # tag pills (param antes da coluna da direita)
     tx = 68
     for tag in (p.get("tags") or [])[:3]:
         tw = len(tag) * 6.6 + 14
-        a(f'<rect x="{tx}" y="118" width="{tw:.0f}" height="17" rx="8.5" fill="{PILL_BG}" stroke="{PILL_STROKE}"/>')
-        a(f'<text x="{tx + tw/2:.0f}" y="130" text-anchor="middle" font-size="9.5" fill="{VIOLET}">{esc(tag)}</text>')
+        if tx + tw > SIDE_X - 8:
+            break
+        a(f'<rect x="{tx}" y="122" width="{tw:.0f}" height="17" rx="8.5" fill="{PILL_BG}" stroke="{PILL_STROKE}"/>')
+        a(f'<text x="{tx + tw/2:.0f}" y="134" text-anchor="middle" font-size="9.5" fill="{VIOLET}">{esc(tag)}</text>')
         tx += tw + 7
 
     # bottom row: stars + updated
     stars = p.get("stars", 0)
     when = rel_time(p.get("pushed_at")) if p.get("pushed_at") else "soon"
-    a(f'<text x="68" y="155" font-size="11" fill="{MUTED}">'
-      f'<tspan fill="{CYAN}">&#9733;</tspan> {stars}'
-      f'<tspan fill="{DIM}" dx="14">updated {esc(when)}</tspan></text>')
+    if soon:
+        a(f'<text x="68" y="157" font-size="11" fill="{DIM}"><tspan fill="{VIOLET}">&#9670;</tspan> in development</text>')
+    else:
+        a(f'<text x="68" y="157" font-size="11" fill="{MUTED}">'
+          f'<tspan fill="{CYAN}">&#9733;</tspan> {stars}'
+          f'<tspan fill="{DIM}" dx="14">updated {esc(when)}</tspan></text>')
 
-    # language donut, animated draw-in — vertically centered in the card body
+    # coluna da direita: rosca de linguagens com a legenda embaixo
+    cx, cy, r = (SIDE_X + CARD_W - 14) // 2, 70, 24
     langs = p.get("languages") or {}
     if langs:
-        cx, cy, r = CARD_W - 58, CARD_H // 2 + 6, 27
         segs, legend = donut_segments(langs, cx, cy, r, b + 0.3)
         a(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{RING_BG}" stroke-width="9"/>')
         a(segs)
         top = legend[0]
         a(f'<text x="{cx}" y="{cy+4}" text-anchor="middle" font-size="11" font-weight="700" fill="{TEXT}">{top[1]*100:.0f}%</text>')
-        # legend: fixed left column, dot then left-aligned text; ends well before the ring
-        dot_x = cx - r - 92
-        text_x = dot_x + 9
-        ly = cy - 22
+        ly = 114
         for lang, frac, col in legend[:3]:
-            a(f'<circle cx="{dot_x}" cy="{ly}" r="3.5" fill="{col}"/>')
-            a(f'<text x="{text_x}" y="{ly+4}" font-size="10" fill="{MUTED}">{esc(lang)} {frac*100:.0f}%</text>')
-            ly += 18
+            name = lang if len(lang) <= 11 else lang[:10] + "…"
+            a(f'<circle cx="{SIDE_X + 6}" cy="{ly}" r="3.5" fill="{col}"/>')
+            a(f'<text x="{SIDE_X + 15}" y="{ly+4}" font-size="10" fill="{MUTED}">{esc(name)} {frac*100:.0f}%</text>')
+            ly += 17
+    elif soon:
+        # sem código público ainda: anel tracejado girando e o aviso
+        a(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{VIOLET}" stroke-width="2" stroke-dasharray="4 6" opacity="0.8">'
+          f'<animateTransform attributeName="transform" type="rotate" from="0 {cx} {cy}" to="360 {cx} {cy}" dur="12s" repeatCount="indefinite"/></circle>')
+        a(f'<text x="{cx}" y="{cy+4}" text-anchor="middle" font-size="10" font-weight="700" letter-spacing="1.5" fill="{VIOLET}">SOON</text>')
+        a(f'<text x="{cx}" y="{cy + r + 22}" text-anchor="middle" font-size="10" fill="{DIM}">in the lab</text>')
     a('</g>')
-    a('</a>')
+    if repo:
+        a('</a>')
     return "".join(e)
 
 def build(projects, theme="dark"):
     rows = math.ceil(len(projects) / 2)
-    H = 56 + rows * (CARD_H + GAP) + MARGIN
+    H = TOP + rows * CARD_H + (rows - 1) * GAP + MARGIN
     gid = f"acc_{theme}"
     s = []
     a = s.append
     a(f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" '
       f'font-family="{FONT}" role="img" aria-label="Projects">')
-    a(f'<rect width="{W}" height="{H}" fill="{BG}"/>')
+    a(f'<rect width="{W}" height="{H}" rx="18" fill="{BG}"/>')
+    a(f'<rect x="1.5" y="1.5" width="{W - 3}" height="{H - 3}" rx="16.5" fill="none" stroke="{FRAME}" stroke-width="1.5"/>')
     # animated accent gradient (same as banner)
     a(f'<defs><linearGradient id="{gid}" x1="0" y1="0" x2="1" y2="0">'
       f'<stop offset="0" stop-color="{VIOLET2}"><animate attributeName="stop-color" values="{VIOLET2};{CYAN};{EMERALD};{VIOLET2}" dur="10s" repeatCount="indefinite"/></stop>'
       f'<stop offset="1" stop-color="{EMERALD}"><animate attributeName="stop-color" values="{EMERALD};{VIOLET2};{CYAN};{EMERALD}" dur="10s" repeatCount="indefinite"/></stop>'
       '</linearGradient></defs>')
-    # header: matches SYSTEM.INFO styling
-    a(f'<text x="{MARGIN+2}" y="18" font-size="11" letter-spacing="2" fill="{CYAN}">PROJECTS.LIST</text>')
-    a(f'<text x="{MARGIN+130}" y="18" font-size="10" fill="{DIM}">./projects.sh --all</text>')
-    a(f'<line x1="{MARGIN}" y1="28" x2="{W-MARGIN}" y2="28" stroke="url(#{gid})" stroke-width="1.5" opacity="0.7"/>')
+    # cabeçalho no padrão das outras peças: rótulo à esquerda, comando no centro, contagem à direita
+    public = sum(1 for p in projects if p.get("repo"))
+    a(f'<text x="22" y="31" font-size="11" letter-spacing="1.5" fill="{CYAN}">PROJECTS.LIST</text>')
+    a(f'<text x="{W // 2}" y="32" text-anchor="middle" font-size="12" fill="{MUTED}">./projects.sh --all</text>')
+    a(f'<text x="{W - 18}" y="31" text-anchor="end" font-size="11" fill="{EMERALD}">{public} PUBLIC</text>')
+    a(f'<line x1="{MARGIN}" y1="46" x2="{W-MARGIN}" y2="46" stroke="url(#{gid})" stroke-width="1.5" opacity="0.7"/>')
     for i, p in enumerate(projects):
-        x = MARGIN + (i % 2) * (CARD_W + GAP + 4)
-        y = 42 + (i // 2) * (CARD_H + GAP)
+        x = MARGIN + (i % 2) * (CARD_W + GAP)
+        y = TOP + (i // 2) * (CARD_H + GAP)
         a(card(p, x, y, i))
     a('</svg>')
     return "".join(s)
@@ -251,7 +272,7 @@ def build(projects, theme="dark"):
 if __name__ == "__main__":
     src = sys.argv[1] if len(sys.argv) > 1 else "merged.json"
     outdir = sys.argv[2] if len(sys.argv) > 2 else "."
-    with open(src) as f:
+    with open(src, encoding="utf-8") as f:
         projects = json.load(f)
     for p in projects:
         p["_logo_b64"] = load_logo_b64(p.get("logo"))
@@ -259,6 +280,6 @@ if __name__ == "__main__":
         set_theme(theme)
         svg = build(projects, theme)
         path = os.path.join(outdir, fname)
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write(svg)
         print(f"wrote {path}: {theme}, {len(projects)} projects, {len(svg)//1024}KB")

@@ -1,40 +1,57 @@
 #!/usr/bin/env python3
-"""Gera o cartão animado do perfil: retrato, React, C# e floco de neve.
+"""Gera o cartão animado do perfil: Fran segurando o cartão de aventureira, React, C# e floco de neve.
 
 Saída: assets/visual-dark.svg e assets/visual-light.svg
-Foto de origem: assets/portrait.jpg
+Arte de origem: assets/fran-cutout.png (sai de scripts/cutout-fran.py)
+
+Uso:
+  python scripts/generate-banner.py                      # estilo e colunas padrão
+  python scripts/generate-banner.py --style led --cols 160
+  python scripts/generate-banner.py --compare            # só a folha de prévias, sem gravar SVG
 """
 
 from __future__ import annotations
 
+import argparse
 import math
 import os
 import re
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
-from scipy import ndimage
+from PIL import Image, ImageDraw, ImageFont
 from scipy.optimize import linear_sum_assignment
 
+from lib.dots import Cells, floyd_steinberg, kmeans_colors, load_cells, thin_by_fade
+from lib.palette import FONT, THEMES, hex_rgb, rgb_hex
+
 ROOT = Path(__file__).resolve().parents[1]
-PHOTO = ROOT / "assets" / "portrait.jpg"
+ART = ROOT / "assets" / "fran-cutout.png"
 ICONS = ROOT / "assets" / "icons"
 OUT_DARK = ROOT / "assets" / "visual-dark.svg"
 OUT_LIGHT = ROOT / "assets" / "visual-light.svg"
 PREVIEW = Path(os.environ.get("TEMP", ".")) / "banner-previews"
 
 W, H = 1040, 700
-COLS = 136
+STYLE = "led"
+COLS = 160
 TRAVELLERS = 640
 GROUPS = 64
 DUR = 14.2
-# portrait 3.0s, transição 1.3s, cada ícone 2.0s
+# Fran 3.0s, transição 1.3s, cada ícone 2.0s
 MARKS = [0.0, 3.0, 4.3, 6.3, 7.6, 9.6, 10.9, 12.9, 14.2]
 LOGO_SPAN = 0.74
 DRIFT = 0.42
 NOISE = 6.0
 SEED = 7
+LED_COLORS = 14
+# LED: quadrados encostados (um fio de sobra tapa a costura); com folga, o navegador
+# arredonda a folga para 0 ou 1px e aparece uma grade (moiré) na escala do README
+LED_DOT = float(os.environ.get("LED_DOT", "1.04"))
+LED_EDGES = os.environ.get("LED_EDGES", "crispEdges")
+STYLES = ("glow", "duo", "led")
+# recorte da arte: tira a capa da direita e de baixo, que só ocupam espaço
+ART_CROP = (40, 0, 712, 600)
 
 FRAME = {"x": 14, "y": 52, "w": 412, "h": H - 66}
 CODE = {"x": 438, "y": 52, "w": W - 452, "h": H - 66}
@@ -45,193 +62,9 @@ AREA = {
     "h": FRAME["h"] - 44,
 }
 
-THEMES = {
-    "dark": {
-        "bg": "#070B16",
-        "panel": "#0C1428",
-        "cyan": "#22D3EE",
-        "violet": "#C4B5FD",
-        "text": "#E2E8F0",
-        "muted": "#94A3B8",
-        "dim": "#64748B",
-        "stroke": "rgba(34,211,238,0.55)",
-        "frame": "rgba(34,211,238,0.32)",
-        "live": "#FB7185",
-        "rgb": (196, 181, 253),
-        "bg_rgb": (7, 11, 22),
-        "panel_rgb": (12, 20, 40),
-        "cyan_rgb": (34, 211, 238),
-        "keyword": "#FB7185",
-        "string": "#34D399",
-        "tag": "#7DD3FC",
-        "comment": "#64748B",
-        "punct": "#94A3B8",
-        "plain": "#E2E8F0",
-    },
-    "light": {
-        "bg": "#F8FAFC",
-        "panel": "#FFFFFF",
-        "cyan": "#0891B2",
-        "violet": "#6D28D9",
-        "text": "#0F172A",
-        "muted": "#475569",
-        "dim": "#94A3B8",
-        "stroke": "rgba(8,145,178,0.5)",
-        "frame": "rgba(8,145,178,0.35)",
-        "live": "#E11D48",
-        "rgb": (109, 40, 217),
-        "bg_rgb": (248, 250, 252),
-        "panel_rgb": (255, 255, 255),
-        "cyan_rgb": (8, 145, 178),
-        "keyword": "#E11D48",
-        "string": "#047857",
-        "tag": "#0369A1",
-        "comment": "#94A3B8",
-        "punct": "#64748B",
-        "plain": "#0F172A",
-    },
-}
-
-FONT = "ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace"
-
 
 def rows_for(cols: int) -> int:
     return max(1, round(cols * AREA["h"] / AREA["w"]))
-
-
-def floyd_steinberg(gray: np.ndarray) -> np.ndarray:
-    """gray em 0..1 (1 = branco). Devolve True onde há tinta."""
-    img = gray.astype(np.float64).copy()
-    h, w = img.shape
-    out = np.zeros((h, w), dtype=bool)
-    for y in range(h):
-        forward = y % 2 == 0
-        xs = range(w) if forward else range(w - 1, -1, -1)
-        step = 1 if forward else -1
-        for x in xs:
-            old = img[y, x]
-            new = 1.0 if old >= 0.5 else 0.0
-            out[y, x] = new < 0.5
-            err = old - new
-            xn = x + step
-            if 0 <= xn < w:
-                img[y, xn] += err * 7 / 16
-            if y + 1 < h:
-                img[y + 1, x] += err * 5 / 16
-                xb = x - step
-                if 0 <= xb < w:
-                    img[y + 1, xb] += err * 3 / 16
-                if 0 <= xn < w:
-                    img[y + 1, xn] += err * 1 / 16
-    return out
-
-
-def subject_mask(rgb: np.ndarray) -> np.ndarray:
-    corners = np.stack([rgb[0, 0], rgb[0, -1], rgb[-1, 0], rgb[-1, -1]]).astype(np.float64)
-    bg = np.median(corners, axis=0)
-    dist = np.linalg.norm(rgb.astype(np.float64) - bg, axis=2)
-    mask = dist > 26
-    mask = ndimage.binary_closing(mask, iterations=2)
-    mask = ndimage.binary_fill_holes(mask)
-    labels, count = ndimage.label(mask)
-    if count:
-        sizes = np.bincount(labels.ravel())
-        sizes[0] = 0
-        mask = labels == sizes.argmax()
-    return mask
-
-
-def crop_box(mask: np.ndarray, aspect: float) -> tuple[float, float, float, float]:
-    ys, xs = np.nonzero(mask)
-    y0, y1 = float(ys.min()), float(ys.max() + 1)
-    x0, x1 = float(xs.min()), float(xs.max() + 1)
-    # menos camisa, para o rosto ocupar o cartão
-    y1 = y0 + (y1 - y0) * 0.72
-    pad_x = (x1 - x0) * 0.05
-    pad_top = (y1 - y0) * 0.045
-    pad_bot = (y1 - y0) * 0.03
-    y0 -= pad_top
-    y1 += pad_bot
-    x0 -= pad_x
-    x1 += pad_x
-    h = y1 - y0
-    w = x1 - x0
-    if w / h < aspect:
-        grow = (h * aspect - w) / 2
-        x0 -= grow
-        x1 += grow
-    else:
-        # corta as laterais em vez de criar faixa vazia acima da cabeça
-        keep = h * aspect
-        cut = (w - keep) / 2
-        x0 += cut
-        x1 -= cut
-    return y0, x0, y1, x1
-
-
-def take_crop(arr: np.ndarray, box, fill):
-    y0, x0, y1, x1 = box
-    h, w = arr.shape[:2]
-    oh = max(1, int(round(y1 - y0)))
-    ow = max(1, int(round(x1 - x0)))
-    if arr.ndim == 2:
-        out = np.full((oh, ow), fill, dtype=arr.dtype)
-    else:
-        out = np.full((oh, ow, arr.shape[2]), fill, dtype=arr.dtype)
-    sy0 = max(0, int(math.floor(y0)))
-    sx0 = max(0, int(math.floor(x0)))
-    sy1 = min(h, int(math.ceil(y1)))
-    sx1 = min(w, int(math.ceil(x1)))
-    dy0 = sy0 - int(math.floor(y0))
-    dx0 = sx0 - int(math.floor(x0))
-    patch = arr[sy0:sy1, sx0:sx1]
-    y_end = min(oh, dy0 + patch.shape[0])
-    x_end = min(ow, dx0 + patch.shape[1])
-    out[dy0:y_end, dx0:x_end] = patch[: y_end - dy0, : x_end - dx0]
-    return out
-
-
-def load_portrait(cols: int, rows: int):
-    im = Image.open(PHOTO).convert("RGBA")
-    base = Image.new("RGBA", im.size, (255, 255, 255, 255))
-    rgb = np.asarray(Image.alpha_composite(base, im).convert("RGB"))
-    mask = subject_mask(rgb)
-    aspect = cols / rows
-    y0, x0, y1, x1 = crop_box(mask, aspect)
-    # crop_box last return was messy if I wrote a bug — recompute cleanly below
-    crop_rgb = take_crop(rgb, (y0, x0, y1, x1), 255)
-    crop_mask = take_crop(mask, (y0, x0, y1, x1), False)
-    pic = Image.fromarray(crop_rgb.astype(np.uint8), "RGB")
-    pic = ImageOps.autocontrast(pic, cutoff=1)
-    pic = ImageEnhance.Contrast(pic).enhance(1.28)
-    pic = pic.filter(ImageFilter.UnsharpMask(radius=2, percent=130, threshold=2))
-    small = pic.resize((cols, rows), Image.Resampling.LANCZOS)
-    mask_im = Image.fromarray(crop_mask.astype(np.uint8) * 255).resize(
-        (cols, rows), Image.Resampling.NEAREST
-    )
-    mask_small = np.asarray(mask_im) > 127
-    arr = np.asarray(small).astype(np.float64)
-    gray = (0.2126 * arr[:, :, 0] + 0.7152 * arr[:, :, 1] + 0.0722 * arr[:, :, 2]) / 255.0
-    gray = tone_curve(gray)
-    gray[~mask_small] = 1.0
-    dots = floyd_steinberg(gray) & mask_small
-    return dots, small, mask_small
-
-
-def tone_curve(gray: np.ndarray) -> np.ndarray:
-    """Mantém cabelo, barba e camisa escuros; abre a pele em pontos."""
-    # cabelo e camisa continuam escuros; a pele fica no meio, com grão
-    pivot = 0.20
-    out = gray.copy()
-    dark = gray <= pivot
-    out[dark] = gray[dark] * 0.75
-    light = ~dark
-    span = 0.62
-    t = np.clip((gray[light] - pivot) / span, 0, 1)
-    out[light] = 0.50 + 0.24 * t
-    white = gray >= 0.90
-    out[white] = 1.0
-    return np.clip(out, 0, 1)
 
 
 def grid_geometry(cols: int, rows: int):
@@ -243,11 +76,57 @@ def grid_geometry(cols: int, rows: int):
     return pitch, ox, oy
 
 
-def dot_points(dots: np.ndarray, pitch: float, ox: float, oy: float):
-    ys, xs = np.nonzero(dots)
-    top = np.column_stack([ox + xs * pitch, oy + ys * pitch])
-    centers = top + pitch / 2
-    return top, centers
+# ---------------------------------------------------------------- Fran em pontos
+
+
+def is_blue(rgb: np.ndarray) -> np.ndarray:
+    return (rgb[..., 2] > rgb[..., 0] + 30) & (rgb[..., 2] > rgb[..., 1] + 8)
+
+
+def fran_dots(cells: Cells, style: str, theme: str) -> tuple[np.ndarray, np.ndarray, list[str]]:
+    """Devolve (máscara de pontos, índice de cor por célula, cores em hex)."""
+    pal = THEMES[theme]
+    mask = cells.mask
+    if style in ("glow", "duo"):
+        # positivo nos dois temas: no escuro, ponto onde a arte é clara (pele e luz acesas);
+        # no claro, ponto onde a arte é escura (contorno e cabelo)
+        g = cells.gray if theme == "dark" else 1.0 - cells.gray
+        lit = 1.0 - np.clip((g - 0.1) / 0.8, 0, 1)
+        lit[~mask] = 1.0
+        dots = floyd_steinberg(lit) & mask
+    else:
+        dots = mask.copy()
+    dots = thin_by_fade(dots, cells.fade, SEED)
+
+    index = np.zeros(mask.shape, dtype=np.int32)
+    if style == "glow":
+        return dots, index, [pal["violet"]]
+    if style == "duo":
+        # olhos e cartão em ciano; no claro, o azul também ganha ponto cheio para aparecer
+        blue = is_blue(cells.rgb) & mask
+        dots |= blue & (cells.fade < 0.5)
+        index[blue] = 1
+        return dots, index, [pal["violet"], pal["cyan"]]
+
+    # led: cada ponto com a cor da arte, quantizada
+    rgb = cells.rgb.copy()
+    lum = (0.2126 * rgb[..., 0] + 0.7152 * rgb[..., 1] + 0.0722 * rgb[..., 2]) / 255.0
+    if theme == "dark":
+        # o escuro do cabelo some no painel: puxa para um violeta apagado
+        lift = np.clip((0.42 - lum) / 0.42, 0, 1)[..., None] * 0.55
+        tint = np.array(hex_rgb(pal["violet"]), dtype=np.float64) * 0.55
+        rgb = rgb * (1 - lift) + tint * lift
+    else:
+        # o branco da pele some no painel claro: escurece um pouco os claros
+        sink = np.clip((lum - 0.8) / 0.2, 0, 1)[..., None] * 0.14
+        rgb = rgb * (1 - sink)
+    picked = rgb[dots]
+    labels, centers = kmeans_colors(picked, LED_COLORS, SEED)
+    index[dots] = labels
+    return dots, index, [rgb_hex(c) for c in centers]
+
+
+# ---------------------------------------------------------------- ícones (React, C#, floco)
 
 
 def ink_png(path: Path) -> np.ndarray:
@@ -345,24 +224,11 @@ def match_to(src: np.ndarray, dst: np.ndarray) -> np.ndarray:
     return dst[cols]
 
 
-def kmeans(points: np.ndarray, k: int, rng: np.random.Generator, iters: int = 16):
-    k = min(k, len(points))
-    centers = points[rng.choice(len(points), k, replace=False)].copy()
-    labels = np.zeros(len(points), dtype=np.int32)
-    for _ in range(iters):
-        dist = ((points[:, None, :] - centers[None, :, :]) ** 2).sum(axis=2)
-        labels = dist.argmin(axis=1)
-        for j in range(k):
-            chosen = labels == j
-            if chosen.any():
-                centers[j] = points[chosen].mean(axis=0)
-            else:
-                centers[j] = points[int(rng.integers(0, len(points)))]
-    return labels, centers
+# ---------------------------------------------------------------- animação
 
 
 def fade_in(index: int, count: int) -> str:
-    """Pontos espalhados engrossam juntos, em vez de a foto aparecer pronta."""
+    """Pontos espalhados engrossam juntos, em vez de a arte aparecer pronta."""
     start = (index / max(count - 1, 1)) * 1.7
     end = start + 0.7
     points = [(0.0, 0), (start, 0), (end, 1), (3.0, 1), (4.3, 0), (DUR, 0)]
@@ -378,8 +244,10 @@ def fade_in(index: int, count: int) -> str:
     times[-1] = 1.0
     key = ";".join(f"{item:.4f}" for item in times)
     vals = ";".join(str(item) for item in values)
+    # fill-opacity é herdado pelos pontos: o navegador pinta cada quadrado já translúcido,
+    # sem compor o grupo numa camada (em renderização por software a camada saía escura)
     return (
-        f'<animate attributeName="opacity" values="{vals}" keyTimes="{key}" '
+        f'<animate attributeName="fill-opacity" values="{vals}" keyTimes="{key}" '
         f'dur="{DUR}s" repeatCount="indefinite"/>'
     )
 
@@ -407,11 +275,13 @@ def path_for(tops: np.ndarray, size: float) -> str:
     return "".join(chunks)
 
 
+# ---------------------------------------------------------------- profile.jsx
+
 KEYWORDS = {"import", "from", "const", "export", "default", "function", "return"}
 
 
 def profile_source(progress: str) -> str:
-    return f"""import {{ Developer, Monster }} from "@bruno/profile";
+    return f"""import {{ Developer, Monster, Fran }} from "@bruno/profile";
 
 const bruno = {{
   name: "Bruno Piter",
@@ -421,16 +291,17 @@ const bruno = {{
     {{ name: "Google UX Design Professional", progress: "{progress}" }},
   ],
   stack: {{
-    frontend: ["React", "TypeScript", "HTML", "CSS"],
-    backend: ["C#", ".NET Core", "ASP.NET MVC"],
-    data: ["SQL Server", "PostgreSQL", "MySQL", "Oracle", "MongoDB"],
+    frontend: ["React", "Next.js", "TypeScript", "Tailwind", "Electron"],
+    backend: ["C#", ".NET 8", "ASP.NET", "Python", "FastAPI"],
+    data: ["Oracle", "PostgreSQL", "SQL Server", "EF Core"],
   }},
-  concepts: ["POO", "DDD", "CQRS", "MediatR", "Clean Architecture"],
+  concepts: ["DDD", "CQRS", "MediatR", "Clean Architecture", "UI/UX"],
 }};
 
 export default function Profile() {{
   return (
     <Developer {{...bruno}}>
+      <Fran holds="guild-card" />
       <Monster status=" ~⚡~ " />
       {{/* Thanks for stopping by — hope you find my work interesting! */}}
     </Developer>
@@ -488,6 +359,14 @@ def color_tokens(line: str, pal: dict) -> list[tuple[str, str]]:
     return parts
 
 
+def mono_font(size: int):
+    for name in ("consola.ttf", "DejaVuSansMono.ttf"):
+        for base in (Path(r"C:\Windows\Fonts"), Path("/usr/share/fonts/truetype/dejavu")):
+            if (base / name).exists():
+                return ImageFont.truetype(str(base / name), size)
+    return ImageFont.load_default()
+
+
 def code_svg(theme: str, progress: str) -> str:
     pal = THEMES[theme]
     lines = profile_source(progress).splitlines()
@@ -496,7 +375,7 @@ def code_svg(theme: str, progress: str) -> str:
     x = CODE["x"] + 16
     y = CODE["y"] + 48
     max_w = CODE["w"] - 32
-    font = ImageFont.truetype(r"C:\Windows\Fonts\consola.ttf", size)
+    font = mono_font(size)
     chunks = [
         f'<text x="{CODE["x"] + 16}" y="{CODE["y"] + 22}" font-size="11" letter-spacing="1.2" fill="{pal["cyan"]}">profile.jsx</text>'
     ]
@@ -521,12 +400,16 @@ def code_svg(theme: str, progress: str) -> str:
     return "".join(chunks)
 
 
-def build_svg(theme: str, groups: list, logo_tracks: np.ndarray, pitch: float, progress: str) -> str:
+# ---------------------------------------------------------------- SVG
+
+
+def build_svg(theme: str, groups: list, colors: list[str], logo_tracks: np.ndarray,
+              pitch: float, dot: float, progress: str) -> str:
     pal = THEMES[theme]
     times = key_times()
     ease = splines()
-    dot = pitch * 0.72
     radius = pitch * 0.58
+    edges = LED_EDGES if len(colors) > 2 else "crispEdges"
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" '
         f'font-family="{FONT}" role="img" aria-label="Bruno Piter">',
@@ -551,21 +434,24 @@ def build_svg(theme: str, groups: list, logo_tracks: np.ndarray, pitch: float, p
         "<g>",
     ]
     total = max(len(groups), 1)
-    for index, (tops, drift) in enumerate(groups):
+    for index, (tops, idx, drift) in enumerate(groups):
         dx, dy = drift
         values = (
             f"0 0;0 0;{dx:.1f} {dy:.1f};{dx:.1f} {dy:.1f};{dx:.1f} {dy:.1f};"
             f"{dx:.1f} {dy:.1f};{dx:.1f} {dy:.1f};{dx:.1f} {dy:.1f};0 0"
         )
-        parts.append('<g opacity="0">')
+        parts.append('<g fill-opacity="0">')
         parts.append(fade_in(index, total))
         parts.append(
             f'<animateTransform attributeName="transform" type="translate" values="{values}" '
             f'keyTimes="{times}" dur="{DUR}s" repeatCount="indefinite" calcMode="spline" keySplines="{ease}"/>'
         )
-        parts.append(
-            f'<path d="{path_for(tops, dot)}" fill="{pal["violet"]}" shape-rendering="crispEdges"/>'
-        )
+        for c, color in enumerate(colors):
+            chosen = idx == c
+            if chosen.any():
+                parts.append(
+                    f'<path d="{path_for(tops[chosen], dot)}" fill="{color}" shape-rendering="{edges}"/>'
+                )
         parts.append("</g>")
     parts.append("</g>")
     parts.append(
@@ -587,72 +473,86 @@ def build_svg(theme: str, groups: list, logo_tracks: np.ndarray, pitch: float, p
     return "".join(parts)
 
 
-def font(size: int):
-    for name in ("consola.ttf", "segoeui.ttf", "arial.ttf"):
-        path = Path(r"C:\Windows\Fonts") / name
-        if path.exists():
-            return ImageFont.truetype(str(path), size)
-    return ImageFont.load_default()
+# ---------------------------------------------------------------- prévias
 
 
-def render_card(theme: str, portrait: np.ndarray | None, logos: np.ndarray | None, pitch: float) -> Image.Image:
+def render_panel(theme: str, tops: np.ndarray, idx: np.ndarray, colors: list[str], dot: float,
+                 scale: float = 1.0) -> Image.Image:
+    """Só o painel VISUAL.MAP, como aparece no README (scale 0.8 ~ largura de 830px)."""
     pal = THEMES[theme]
-    im = Image.new("RGB", (W, H), pal["bg_rgb"])
+    big = 3
+    w, h = FRAME["w"], FRAME["h"]
+    im = Image.new("RGB", (w * big, h * big), pal["panel_rgb"])
     draw = ImageDraw.Draw(im)
-    draw.rounded_rectangle((1, 1, W - 2, H - 2), radius=16, outline=pal["cyan_rgb"], width=2)
-    for i, color in enumerate(("#FF5F57", "#FEBC2E", "#28C840")):
-        cx = 28 + i * 20
-        draw.ellipse((cx - 6, 22, cx + 6, 34), fill=color)
-    draw.rounded_rectangle(
-        (FRAME["x"], FRAME["y"], FRAME["x"] + FRAME["w"], FRAME["y"] + FRAME["h"]),
-        radius=12,
-        fill=pal["panel_rgb"],
-        outline=pal["cyan_rgb"],
-    )
-    title = font(13)
-    draw.text((W / 2, 18), "bruno-piter ~ % ./visual.sh --live", fill=pal["muted"], font=title, anchor="ma")
-    draw.text((FRAME["x"] + 14, FRAME["y"] + 8), "VISUAL.MAP", fill=pal["cyan_rgb"], font=font(12))
-    if portrait is not None:
-        size = pitch * 0.72
-        for x, y in portrait:
-            draw.rectangle((x, y, x + size, y + size), fill=pal["rgb"])
-    if logos is not None:
-        r = pitch * 0.58
-        for x, y in logos:
-            draw.ellipse((x - r, y - r, x + r, y + r), fill=pal["rgb"])
-    return im
+    for (x, y), c in zip(tops, idx):
+        x0 = (x - FRAME["x"]) * big
+        y0 = (y - FRAME["y"]) * big
+        draw.rectangle((x0, y0, x0 + dot * big - 1, y0 + dot * big - 1), fill=hex_rgb(colors[int(c)]))
+    out_w = round(w * scale)
+    return im.resize((out_w, round(h * scale)), Image.Resampling.LANCZOS)
 
 
-def save_previews(pitch, portrait_top, react, csharp, snow, crop):
+def compare_sheet(variants: list[tuple[str, Image.Image]], path: Path) -> None:
+    pad, label_h = 12, 26
+    cw, ch = variants[0][1].size
+    per_row = 6 if len(variants) >= 6 else len(variants)
+    rows = math.ceil(len(variants) / per_row)
+    sheet = Image.new("RGB", (per_row * (cw + pad) + pad, rows * (ch + label_h + pad) + pad), (3, 5, 12))
+    draw = ImageDraw.Draw(sheet)
+    label_font = mono_font(15)
+    for i, (name, im) in enumerate(variants):
+        x = pad + (i % per_row) * (cw + pad)
+        y = pad + (i // per_row) * (ch + label_h + pad)
+        draw.text((x, y + 4), name, fill=(34, 211, 238), font=label_font)
+        sheet.paste(im, (x, y + label_h))
+    sheet.save(path)
+
+
+# ---------------------------------------------------------------- montagem
+
+
+def build_frame(style: str, cols: int, theme: str):
+    rows = rows_for(cols)
+    cells = load_cells(ART, cols, rows, crop=ART_CROP, fade_px=(60, 70))
+    dots, index, colors = fran_dots(cells, style, theme)
+    pitch, ox, oy = grid_geometry(cols, rows)
+    ys, xs = np.nonzero(dots)
+    tops = np.column_stack([ox + xs * pitch, oy + ys * pitch])
+    dot = pitch * (LED_DOT if style == "led" else 0.72)
+    return tops, index[ys, xs], colors, pitch, dot
+
+
+def compare() -> None:
     PREVIEW.mkdir(parents=True, exist_ok=True)
-    crop.save(PREVIEW / "crop.jpg", quality=90)
-    frames = [
-        ("retrato", portrait_top, None),
-        ("react", None, react),
-        ("csharp", None, csharp),
-        ("neve", None, snow),
-    ]
-    cards = []
-    for name, portrait, logos in frames:
-        card = render_card("dark", portrait, logos, pitch)
-        card.save(PREVIEW / f"{name}.png")
-        cards.append(card.resize((280, round(280 * H / W)), Image.Resampling.BOX))
-    strip = Image.new("RGB", (280 * 4, cards[0].height), (0, 0, 0))
-    for i, card in enumerate(cards):
-        strip.paste(card, (i * 280, 0))
-    strip.save(PREVIEW / "filmstrip.png")
-    print(f"previews em {PREVIEW}")
+    for theme in ("dark", "light"):
+        variants = []
+        for style in STYLES:
+            for cols in (136, 160):
+                tops, idx, colors, _, dot = build_frame(style, cols, theme)
+                variants.append((f"{style} · {cols} col · {len(tops)} pts", render_panel(theme, tops, idx, colors, dot, 0.8)))
+        path = PREVIEW / f"fran-{theme}.png"
+        compare_sheet(variants, path)
+        print(f"prévia {path}")
+    # zoom 1:1 do rosto, para julgar nitidez
+    zooms = []
+    for style in STYLES:
+        for cols in (136, 160):
+            tops, idx, colors, _, dot = build_frame(style, cols, "dark")
+            panel = render_panel("dark", tops, idx, colors, dot, 0.8)
+            zooms.append((f"{style} · {cols}", panel.crop((110, 150, 300, 330))))
+    compare_sheet(zooms, PREVIEW / "fran-zoom.png")
+    print(f"prévia {PREVIEW / 'fran-zoom.png'}")
 
 
 def main():
-    rows = rows_for(COLS)
-    print(f"grade {COLS}x{rows}")
-    dots, crop, mask = load_portrait(COLS, rows)
-    pitch, ox, oy = grid_geometry(COLS, rows)
-    subject = int(mask.sum())
-    ink = int(dots.sum())
-    print(f"sujeito {subject}  pontos {ink}  cobertura {ink / max(subject, 1):.2%}")
-    top, centers = dot_points(dots, pitch, ox, oy)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--style", choices=STYLES, default=STYLE)
+    parser.add_argument("--cols", type=int, default=COLS)
+    parser.add_argument("--compare", action="store_true")
+    args = parser.parse_args()
+    if args.compare:
+        compare()
+        return
 
     rng = np.random.default_rng(SEED)
     center = np.array([AREA["x"] + AREA["w"] / 2, AREA["y"] + AREA["h"] / 2])
@@ -662,31 +562,27 @@ def main():
     snow = place(sample_points(snowflake_mask(), TRAVELLERS, rng), center, span)
     csharp = match_to(react, csharp)
     snow = match_to(react, snow)
-
     # 9 keyframes: escondido no react, segura, vai ao C#, segura, vai ao floco, segura, some
     tracks = np.stack([react, react, react, react, csharp, csharp, snow, snow, snow], axis=1)
-
     logo_centroid = react.mean(axis=0)
-    drift = DRIFT * (logo_centroid - centers)
-    drift += rng.normal(0, NOISE, size=drift.shape)
-    labels = np.empty(len(top), dtype=np.int32)
-    labels[rng.permutation(len(top))] = np.arange(len(top)) % GROUPS
-    groups = []
-    for j in range(GROUPS):
-        chosen = labels == j
-        if not chosen.any():
-            continue
-        groups.append((top[chosen], drift[chosen].mean(axis=0)))
-    print(f"grupos {len(groups)}  viajantes {len(react)}")
 
-    save_previews(pitch, top, react, csharp, snow, crop)
     progress = live_progress()
-    dark = build_svg("dark", groups, tracks, pitch, progress)
-    light = build_svg("light", groups, tracks, pitch, progress)
-    OUT_DARK.write_text(dark, encoding="utf-8")
-    OUT_LIGHT.write_text(light, encoding="utf-8")
-    print(f"{OUT_DARK.name} {len(dark) // 1024}KB")
-    print(f"{OUT_LIGHT.name} {len(light) // 1024}KB")
+    for theme, out in (("dark", OUT_DARK), ("light", OUT_LIGHT)):
+        tops, idx, colors, pitch, dot = build_frame(args.style, args.cols, theme)
+        centers = tops + dot / 2
+        grng = np.random.default_rng(SEED)
+        drift = DRIFT * (logo_centroid - centers)
+        drift += grng.normal(0, NOISE, size=drift.shape)
+        labels = np.empty(len(tops), dtype=np.int32)
+        labels[grng.permutation(len(tops))] = np.arange(len(tops)) % GROUPS
+        groups = []
+        for j in range(GROUPS):
+            chosen = labels == j
+            if chosen.any():
+                groups.append((tops[chosen], idx[chosen], drift[chosen].mean(axis=0)))
+        svg = build_svg(theme, groups, colors, tracks, pitch, dot, progress)
+        out.write_text(svg, encoding="utf-8")
+        print(f"{out.name}: {args.style}, {args.cols} col, {len(tops)} pontos, {len(colors)} cores, {len(svg) // 1024}KB")
 
 
 if __name__ == "__main__":

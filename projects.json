@@ -1,26 +1,39 @@
 [
   {
-    "name": "A.I.K.O.",
-    "repo": "Bruno-Piter/A.I.K.O.",
-    "description": "An evolving assistant blending automation, a clean interface, and personality.",
-    "tags": ["AI", "automation", "soon"]
-  },
-  {
     "name": "Mission Control",
     "repo": "Bruno-Piter/Mission-Control",
-    "description": "A command dashboard for flows, actions, and decisions in one control room.",
-    "tags": ["dashboard", "workflow", "orchestration"]
+    "description": ".NET 8 microservices with messaging, idempotency, observability and a React dashboard for queues and DLQ.",
+    "tags": [".NET 8", "RabbitMQ", "React"]
   },
   {
-    "name": "ShinigamiLocker",
-    "repo": "Bruno-Piter/ShinigamiLocker---malware-ransomware-",
-    "description": "A study of ransomware behavior, built for analysis and security awareness.",
-    "tags": ["security", "malware", "research"]
+    "name": "Ovelh.AI",
+    "repo": "Bruno-Piter/Ovelh.AI-TOSQUIA",
+    "description": "Portal and analytics panel for the sheep value chain, with PT/EN i18n, charts and a Next.js BFF.",
+    "tags": ["Next.js", "i18n", "ECharts"]
+  },
+  {
+    "name": "month-lock",
+    "repo": "Bruno-Piter/month-lock",
+    "description": "React/TS modal to lock monthly periods in bulk, built for ERP, tax and finance workflows.",
+    "tags": ["React", "TypeScript", "ERP"]
   },
   {
     "name": "pokedex-ultra",
     "repo": "Bruno-Piter/pokedex-ultra",
-    "description": "A Pokémon-inspired catalog for exploring data through a playful interface.",
-    "tags": ["UI", "API", "catalog"]
+    "description": "A deep Pokédex: filters, stats, evolutions and type defenses powered by PokéAPI.",
+    "tags": ["Next.js", "TanStack Query", "PokéAPI"]
+  },
+  {
+    "name": "SysPulse",
+    "repo": "Bruno-Piter/SysPulse",
+    "description": "Windows hardware utility: static specs like CPU-Z and live monitoring like HWMonitor.",
+    "tags": ["C#", ".NET 10", "Windows"]
+  },
+  {
+    "name": "A.I.K.O.",
+    "repo": "",
+    "status": "soon",
+    "description": "An evolving intelligent assistant that blends automation, a clean UI and product personality.",
+    "tags": ["AI", "automation", "soon"]
   }
 ]
