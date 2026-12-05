@@ -1,8 +1,18 @@
 {
  "stage": 0,
- "hp": 120,
- "hits": [],
- "hall": {},
+ "hp": 104,
+ "hits": [
+  {
+   "login": "Bruno-Piter",
+   "kind": "attack",
+   "dmg": 16,
+   "note": "",
+   "at": "2026-12-05T17:58:18.452000+00:00"
+  }
+ ],
+ "hall": {
+  "Bruno-Piter": 16
+ },
  "blessing": 0,
  "defeated": []
 }
